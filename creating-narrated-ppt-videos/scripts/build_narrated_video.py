@@ -189,7 +189,7 @@ def build(args):
         _run(
             [
                 ffmpeg, "-hide_banner", "-loglevel", "error", "-y", "-loop", "1", "-framerate", "30", "-i", image, "-i", audio,
-                "-vf", "scale=1920:1080:force_original_aspect_ratio=decrease,pad=1920:1080:(ow-iw)/2:(oh-ih)/2:color=white,format=yuv420p",
+                "-vf", "scale=1920:1080,setsar=1,format=yuv420p",
                 "-af", f"apad=pad_dur={PAGE_PAUSE}", "-t", f"{duration:.6f}", "-r", "30", "-c:v", "libx264", "-preset", "medium", "-crf", "18", "-tune", "stillimage",
                 "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-ac", "2", segment,
             ]

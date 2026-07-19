@@ -10,11 +10,11 @@ Turn a fully-noted PowerPoint deck into a clean narrated video, a hard-subtitled
 ## Required behavior
 
 1. Extract every slide's speaker notes before rendering or synthesizing. If any note is empty, stop and report all missing slide numbers.
-2. Resolve pronunciation before TTS. Keep the original wording for subtitles; apply pronunciation changes only to narration text. User or project overrides take precedence over contextual Agent judgment, bundled seeds, and acronym fallbacks. Decide from context whether a term is spoken as a word (`SLAM`, `LoRA`) or letter by letter (`VLA`, `VLM`, `OOD`).
+2. Resolve pronunciation before TTS. Keep the original wording for subtitles; apply pronunciation changes only to narration text. User or project overrides take precedence over contextual Agent judgment, bundled seeds, and acronym fallbacks. Decide from context whether a term is spoken as a word (`SLAM`, `LoRA`) or letter by letter (`VLA`, `VLM`, `OOD`). Read Arabic numerals in Mandarin, including integers, decimals, percentages, and numerals adjacent to Latin parameter units (`5B` → `五B`, never `five B`).
 3. Use the local cloned voice by default from `NARRATED_PPT_REF_AUDIO`/`NARRATED_PPT_REF_TEXT`, then `~/Music/LocalTTS/VoiceClone/reference_clean.wav` and `reference_transcript.txt`. Require audio and transcript together when overriding.
 4. Measure each generated WAV with ffprobe. Keep each slide visible for its actual narration duration plus a 0.75-second page pause; never switch early.
 5. Transcribe each WAV locally with `mlx_whisper --word-timestamps True`, align timestamps back to the original note text, and stop if coverage is below 90% or cues cross a slide boundary.
-6. Always write UTF-8 SRT. Use the Pillow transparent-overlay fallback when FFmpeg has no `subtitles`/libass filter. Keep subtitles bottom-centered, white, semi-transparent, and at most two lines.
+6. Always write UTF-8 SRT. Use the Pillow transparent-overlay fallback when FFmpeg has no `subtitles`/libass filter. Keep subtitles bottom-centered, white, semi-transparent, and at most two lines. Prefer complete clauses of about 50 mixed-language characters per cue so rapid fragments do not create a false impression of audio/subtitle drift.
 7. Verify H.264/AAC, 1920×1080, full decode, slide count, duration, alignment coverage, and representative frames before claiming completion.
 
 ## Command

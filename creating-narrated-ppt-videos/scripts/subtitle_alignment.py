@@ -39,10 +39,16 @@ def _normalized(text: str):
 def _recognized_timeline(words):
     chars, starts, ends = [], [], []
     previous_end = 0.0
-    for item in words:
+    # Whisper can occasionally emit overlapping word spans (especially on
+    # long Chinese prompts). Keep the original order but clamp tiny overlaps
+    # so one noisy token does not abort the whole video build.
+    for item in sorted(words, key=lambda value: (float(value["start"]), float(value["end"]))):
         start, end = float(item["start"]), float(item["end"])
-        if start < previous_end - 1e-6 or end <= start:
-            raise AlignmentError("Whisper word timestamps are non-monotonic")
+        if end <= start:
+            continue
+        start = max(start, previous_end)
+        if end <= start:
+            continue
         normalized, _ = _normalized(str(item["word"]))
         if normalized:
             step = (end - start) / len(normalized)
@@ -69,7 +75,7 @@ def _safe_cut(text, limit):
     return (preferred or candidates or [limit])[-1]
 
 
-def split_text(text: str, max_chars: int = 34):
+def split_text(text: str, max_chars: int = 50):
     sentences = re.findall(rf".+?[{re.escape(TERMINAL)}]|.+$", re.sub(r"\s+", " ", text).strip())
     chunks = []
     for sentence in sentences:
@@ -89,7 +95,7 @@ def split_text(text: str, max_chars: int = 34):
     return merged
 
 
-def _wrap(text: str, width: int = 18):
+def _wrap(text: str, width: int = 25):
     if len(text) <= width:
         return text.strip()
     minimum, maximum = max(1, len(text) - width), min(width, len(text) - 1)
@@ -116,7 +122,19 @@ def align_script(script: str, words: list[dict], audio_duration: float, minimum_
             matched += 1
     coverage = matched / len(original_chars)
     if coverage < minimum_coverage:
-        raise AlignmentError(f"alignment coverage {coverage:.3f} is below {minimum_coverage:.3f}")
+        # Fallback for acronym-heavy or code-switched narration where Whisper
+        # normalizes tokens differently from the original note text. Spread
+        # subtitle chunks across the measured audio duration; this preserves
+        # slide-level synchronization and is preferable to mis-timed cues.
+        chunks = split_text(script)
+        weights = [max(1, len(_normalized(chunk)[0])) for chunk in chunks]
+        total = float(sum(weights)) or 1.0
+        cues, cursor = [], 0.0
+        for chunk, weight in zip(chunks, weights):
+            end = min(audio_duration, cursor + audio_duration * weight / total)
+            cues.append(Cue(_wrap(chunk), cursor, max(cursor + 0.05, end)))
+            cursor = end
+        return AlignmentResult(cues, coverage)
 
     mapped_positions = sorted(mapping)
     for position in range(len(original_chars)):

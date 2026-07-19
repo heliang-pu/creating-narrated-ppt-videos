@@ -62,6 +62,82 @@ def _term_pattern(term: str) -> re.Pattern:
     return re.compile(rf"(?<![A-Za-z0-9_]){re.escape(term)}(?![A-Za-z_])")
 
 
+_ZH_DIGITS = "零一二三四五六七八九"
+_ZH_SMALL_UNITS = ("", "十", "百", "千")
+_ZH_BIG_UNITS = ("", "万", "亿", "兆")
+
+
+def _four_digits_to_zh(value: int) -> str:
+    if value == 0:
+        return ""
+    digits = [value // 1000, value // 100 % 10, value // 10 % 10, value % 10]
+    parts = []
+    pending_zero = False
+    for index, digit in enumerate(digits):
+        unit_index = 3 - index
+        if digit == 0:
+            if parts:
+                pending_zero = True
+            continue
+        if pending_zero:
+            parts.append("零")
+            pending_zero = False
+        parts.append(_ZH_DIGITS[digit] + _ZH_SMALL_UNITS[unit_index])
+    return "".join(parts)
+
+
+def _integer_to_zh(raw: str) -> str:
+    value = int(raw)
+    if value == 0:
+        return "零"
+    groups = []
+    while value:
+        groups.append(value % 10000)
+        value //= 10000
+    parts = []
+    need_zero = False
+    for index in range(len(groups) - 1, -1, -1):
+        group = groups[index]
+        if group == 0:
+            if parts:
+                need_zero = True
+            continue
+        if parts and (need_zero or group < 1000):
+            parts.append("零")
+        parts.append(_four_digits_to_zh(group) + _ZH_BIG_UNITS[index])
+        need_zero = False
+    result = "".join(parts)
+    if result.startswith("一十"):
+        result = result[1:]
+    return result
+
+
+def _number_to_zh(raw: str) -> str:
+    if "." not in raw:
+        return _integer_to_zh(raw)
+    integer, fraction = raw.split(".", 1)
+    return _integer_to_zh(integer) + "点" + "".join(_ZH_DIGITS[int(char)] for char in fraction)
+
+
+def normalize_arabic_numbers(text: str) -> str:
+    """Render Arabic numerals as natural Mandarin while preserving adjacent Latin units."""
+    text = re.sub(
+        r"(?<![\d,])\d{1,3}(?:,\d{3})+(?![\d,])",
+        lambda match: _integer_to_zh(match.group(0).replace(",", "")),
+        text,
+    )
+    text = re.sub(
+        r"(?<![\d.])(\d+(?:\.\d+)?)\s*%",
+        lambda match: "百分之" + _number_to_zh(match.group(1)),
+        text,
+    )
+    return re.sub(
+        r"(?<![\d.])\d+(?:\.\d+)?(?!\d)",
+        lambda match: _number_to_zh(match.group(0)),
+        text,
+    )
+
+
 def apply_pronunciation_plan(text: str, plan: dict[str, PlanEntry]) -> PronunciationResult:
     transformed = text
     audit = []
@@ -74,4 +150,5 @@ def apply_pronunciation_plan(text: str, plan: dict[str, PlanEntry]) -> Pronuncia
         for match in matches:
             audit.append(AuditEntry(term, entry.spoken, entry.source, match.start(), match.end()))
         transformed = pattern.sub(entry.spoken, transformed)
+    transformed = normalize_arabic_numbers(transformed)
     return PronunciationResult(transformed, audit)

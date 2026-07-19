@@ -15,7 +15,7 @@ class PronunciationTests(unittest.TestCase):
         result = pronunciation.apply_pronunciation_plan(
             "MoE 和 VLA 使用 SLAM，模型是 Qwen3。", plan
         )
-        self.assertEqual(result.text, "M O E 和 V L A 使用 S L A M，模型是 千问3。")
+        self.assertEqual(result.text, "M O E 和 V L A 使用 S L A M，模型是 千问三。")
         self.assertEqual({item.source for item in result.audit}, {"seed", "user", "agent"})
 
     def test_replacements_do_not_match_accidental_substrings(self):
@@ -25,6 +25,12 @@ class PronunciationTests(unittest.TestCase):
         self.assertEqual(
             pronunciation.apply_pronunciation_plan("MoE 和 SomeOther", plan).text,
             "M O E 和 SomeOther",
+        )
+
+    def test_arabic_numbers_are_read_in_mandarin(self):
+        self.assertEqual(
+            pronunciation.normalize_arabic_numbers("38,100 小时、5B、25%、π0.7"),
+            "三万八千一百 小时、五B、百分之二十五、π零点七",
         )
 
 
