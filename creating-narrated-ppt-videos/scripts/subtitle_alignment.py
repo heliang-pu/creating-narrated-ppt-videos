@@ -6,8 +6,19 @@ from pathlib import Path
 
 
 TERMINAL = "。！？；："
+ENGLISH_TERMINAL = ".!?"
 SECONDARY = "，、,;；:："
-TOKEN_CHARS = frozenset("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._-πΠ—")
+ACRONYM_SENTINEL = "\uf000"
+TOKEN_CHARS = frozenset(f"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._-πΠ—{ACRONYM_SENTINEL}")
+DEFAULT_MAX_CHARS = 96
+ENGLISH_MAX_CHARS = 152
+DEFAULT_WRAP_WIDTH = 48
+ENGLISH_WRAP_WIDTH = 72
+MIN_FORWARD_MERGE_SECONDS = 2.2
+MIN_BACKWARD_MERGE_SECONDS = 1.6
+DEFAULT_MERGE_CHAR_LIMIT = 120
+ENGLISH_MERGE_CHAR_LIMIT = 160
+DEFAULT_MAX_SPAN_SECONDS = 16.0
 
 
 class AlignmentError(ValueError):
@@ -25,6 +36,13 @@ class Cue:
 class AlignmentResult:
     cues: list[Cue]
     coverage: float
+
+
+def transplant_display_text(display_text: str, template_cues: list[Cue]):
+    chunks = split_text(display_text)
+    if len(chunks) != len(template_cues):
+        return None
+    return [Cue(_wrap(chunk), cue.start, cue.end) for chunk, cue in zip(chunks, template_cues)]
 
 
 def _normalized(text: str):
@@ -68,24 +86,45 @@ def _safe_cut(text, limit):
     if len(text) <= limit:
         return len(text)
     for index in range(limit + 1, min(len(text), limit + 4) + 1):
-        if not _unsafe_boundary(text, index) and text[index - 1] in TERMINAL + SECONDARY:
+        if not _unsafe_boundary(text, index) and text[index - 1] in TERMINAL + ENGLISH_TERMINAL + SECONDARY:
             return index
     candidates = [index for index in range(max(1, limit // 2), limit + 1) if not _unsafe_boundary(text, index)]
-    preferred = [index for index in candidates if text[index - 1].isspace() or text[index - 1] in TERMINAL + SECONDARY]
-    return (preferred or candidates or [limit])[-1]
+    terminal = [index for index in candidates if text[index - 1] in TERMINAL + ENGLISH_TERMINAL]
+    secondary = [index for index in candidates if text[index - 1] in SECONDARY]
+    spaces = [index for index in candidates if text[index - 1].isspace()]
+    return (terminal or secondary or spaces or candidates or [limit])[-1]
 
 
-def split_text(text: str, max_chars: int = 50):
-    sentences = re.findall(rf".+?[{re.escape(TERMINAL)}]|.+$", re.sub(r"\s+", " ", text).strip())
+def _english_dominant(text: str):
+    ascii_letters = sum(1 for char in text if "A" <= char <= "Z" or "a" <= char <= "z")
+    cjk_chars = sum(1 for char in text if "\u4e00" <= char <= "\u9fff")
+    return ascii_letters > 0 and ascii_letters >= cjk_chars * 2
+
+
+def _protect_spaced_acronyms(text: str):
+    pattern = re.compile(r"(?<![A-Za-z0-9πΠ])(?:[A-Za-z0-9πΠ]{1,2}\s+){1,}[A-Za-z0-9πΠ]{1,2}")
+    return pattern.sub(lambda match: ACRONYM_SENTINEL.join(match.group(0).split()), text)
+
+
+def _restore_spaced_acronyms(text: str):
+    return text.replace(ACRONYM_SENTINEL, " ")
+
+
+def split_text(text: str, max_chars: int | None = None):
+    if max_chars is None:
+        max_chars = ENGLISH_MAX_CHARS if _english_dominant(text) else DEFAULT_MAX_CHARS
+    normalized = _protect_spaced_acronyms(re.sub(r"\s+", " ", text).strip())
+    terminal_chars = TERMINAL + (ENGLISH_TERMINAL if _english_dominant(normalized) else "")
+    sentences = re.findall(rf".+?[{re.escape(terminal_chars)}]|.+$", normalized)
     chunks = []
     for sentence in sentences:
         remaining = sentence
         while len(remaining) > max_chars:
             cut = _safe_cut(remaining, max_chars)
-            chunks.append(remaining[:cut])
-            remaining = remaining[cut:]
+            chunks.append(_restore_spaced_acronyms(remaining[:cut].strip()))
+            remaining = remaining[cut:].strip()
         if remaining:
-            chunks.append(remaining)
+            chunks.append(_restore_spaced_acronyms(remaining.strip()))
     merged = []
     for chunk in chunks:
         if not any(char.isalnum() for char in chunk) and merged:
@@ -95,16 +134,87 @@ def split_text(text: str, max_chars: int = 50):
     return merged
 
 
-def _wrap(text: str, width: int = 25):
+def _wrap(text: str, width: int | None = None):
+    text = _protect_spaced_acronyms(text.strip())
+    if width is None:
+        width = ENGLISH_WRAP_WIDTH if _english_dominant(text) else DEFAULT_WRAP_WIDTH
     if len(text) <= width:
-        return text.strip()
-    minimum, maximum = max(1, len(text) - width), min(width, len(text) - 1)
+        return _restore_spaced_acronyms(text.strip())
+    midpoint = len(text) / 2
+    search_radius = max(6, min(width // 2, len(text) // 3))
+    minimum = max(1, int(midpoint - search_radius))
+    maximum = min(len(text) - 1, int(midpoint + search_radius))
     candidates = [index for index in range(minimum, maximum + 1) if not _unsafe_boundary(text, index)]
     if not candidates:
         return text
-    midpoint = len(text) / 2
-    cut = min(candidates, key=lambda value: abs(value - midpoint))
-    return text[:cut].strip() + "\n" + text[cut:].strip()
+    punctuated = [
+        index
+        for index in candidates
+        if text[index - 1].isspace() or text[index - 1] in TERMINAL + SECONDARY
+    ]
+    cut = min(punctuated or candidates, key=lambda value: abs(value - midpoint))
+    return _restore_spaced_acronyms(text[:cut].strip()) + "\n" + _restore_spaced_acronyms(text[cut:].strip())
+
+
+def _plain_text(text: str):
+    return re.sub(r"\s+", " ", text.replace("\n", " ")).strip()
+
+
+def _join_text(left: str, right: str):
+    left, right = _plain_text(left), _plain_text(right)
+    if not left:
+        return right
+    if not right:
+        return left
+    if left[-1].isalnum() and right[0].isalnum():
+        return left + " " + right
+    return left + right
+
+
+def _merge_char_limit(text: str):
+    return ENGLISH_MERGE_CHAR_LIMIT if _english_dominant(text) else DEFAULT_MERGE_CHAR_LIMIT
+
+
+def _merge_preferred(previous: Cue, current: Cue, combined_text: str, combined_duration: float):
+    if len(combined_text) > _merge_char_limit(combined_text) or combined_duration > DEFAULT_MAX_SPAN_SECONDS:
+        return False
+    previous_text = _plain_text(previous.text)
+    previous_duration = previous.end - previous.start
+    current_duration = current.end - current.start
+    if previous_duration < MIN_FORWARD_MERGE_SECONDS or current_duration < MIN_BACKWARD_MERGE_SECONDS:
+        return True
+    if previous_text and previous_text[-1] in SECONDARY + "：:":
+        return True
+    return False
+
+
+def postprocess_cues(cues: list[Cue]):
+    normalized = [Cue(_plain_text(cue.text), cue.start, cue.end) for cue in cues if _plain_text(cue.text)]
+    if not normalized:
+        return []
+
+    merged = [normalized[0]]
+    for cue in normalized[1:]:
+        previous = merged[-1]
+        combined_text = _join_text(previous.text, cue.text)
+        combined_duration = cue.end - previous.start
+        if _merge_preferred(previous, cue, combined_text, combined_duration):
+            merged[-1] = Cue(combined_text, previous.start, cue.end)
+        else:
+            merged.append(cue)
+
+    compacted = []
+    for cue in merged:
+        if compacted:
+            previous = compacted[-1]
+            combined_text = _join_text(previous.text, cue.text)
+            combined_duration = cue.end - previous.start
+            if _merge_preferred(previous, cue, combined_text, combined_duration):
+                compacted[-1] = Cue(combined_text, previous.start, cue.end)
+                continue
+        compacted.append(cue)
+
+    return [Cue(_wrap(cue.text), cue.start, cue.end) for cue in compacted]
 
 
 def align_script(script: str, words: list[dict], audio_duration: float, minimum_coverage: float = 0.9):
@@ -134,7 +244,7 @@ def align_script(script: str, words: list[dict], audio_duration: float, minimum_
             end = min(audio_duration, cursor + audio_duration * weight / total)
             cues.append(Cue(_wrap(chunk), cursor, max(cursor + 0.05, end)))
             cursor = end
-        return AlignmentResult(cues, coverage)
+        return AlignmentResult(postprocess_cues(cues), coverage)
 
     mapped_positions = sorted(mapping)
     for position in range(len(original_chars)):
@@ -170,7 +280,7 @@ def align_script(script: str, words: list[dict], audio_duration: float, minimum_
             end = min(audio_duration, start + 0.05)
         cues.append(Cue(_wrap(chunk), start, end))
         previous_end, raw_cursor = end, raw_end
-    return AlignmentResult(cues, coverage)
+    return AlignmentResult(postprocess_cues(cues), coverage)
 
 
 def format_srt_time(seconds: float):

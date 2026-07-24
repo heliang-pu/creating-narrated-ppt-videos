@@ -65,6 +65,7 @@ def _term_pattern(term: str) -> re.Pattern:
 _ZH_DIGITS = "零一二三四五六七八九"
 _ZH_SMALL_UNITS = ("", "十", "百", "千")
 _ZH_BIG_UNITS = ("", "万", "亿", "兆")
+_YEAR_PATTERN = re.compile(r"(?<!\d)(19\d{2}|20[0-3]\d)(?![\dA-Za-z])")
 
 
 def _four_digits_to_zh(value: int) -> str:
@@ -119,8 +120,13 @@ def _number_to_zh(raw: str) -> str:
     return _integer_to_zh(integer) + "点" + "".join(_ZH_DIGITS[int(char)] for char in fraction)
 
 
+def _year_to_zh(raw: str) -> str:
+    return "".join(_ZH_DIGITS[int(char)] for char in raw)
+
+
 def normalize_arabic_numbers(text: str) -> str:
     """Render Arabic numerals as natural Mandarin while preserving adjacent Latin units."""
+    text = _YEAR_PATTERN.sub(lambda match: _year_to_zh(match.group(1)), text)
     text = re.sub(
         r"(?<![\d,])\d{1,3}(?:,\d{3})+(?![\d,])",
         lambda match: _integer_to_zh(match.group(0).replace(",", "")),

@@ -56,7 +56,9 @@ def verify_video(path: Path, expected_duration: float, ffmpeg: str = "ffmpeg", f
     if audio.get("codec_name") != "aac":
         errors.append("audio must be AAC")
     actual = float(info["format"]["duration"])
-    if abs(actual - expected_duration) > 0.08:
+    # Container/frame timestamp rounding can accumulate by a few video frames
+    # across long, many-slide concatenations without changing A/V sync.
+    if abs(actual - expected_duration) > 0.25:
         errors.append(f"duration mismatch: expected {expected_duration:.3f}, got {actual:.3f}")
     if errors:
         raise ValueError("; ".join(errors))

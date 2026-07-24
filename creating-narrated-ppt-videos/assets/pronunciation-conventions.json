@@ -1,5 +1,9 @@
 {
   "letter_by_letter": ["AI", "DIT", "DiT", "VAE", "VLA", "VLM", "WAM", "IDM", "EEF", "OOD", "URDF", "XYZ", "RL", "SFT", "CFG"],
   "spoken_words": ["SLAM", "DINO", "MANO", "LoRA"],
-  "model_or_brand_names": ["Qwen", "DeepSeek", "LingBot"]
+  "model_or_brand_names": ["Qwen", "DeepSeek", "LingBot"],
+  "numeric_reading_rules": {
+    "year_like_four_digits": "digit_by_digit",
+    "year_examples": ["2017 -> 二零一七", "2020年 -> 二零二零年"]
+  }
 }

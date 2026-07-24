@@ -1,6 +1,6 @@
 # Creating Narrated PPT Videos
 
-An Agent Skill for turning PowerPoint speaker notes into synchronized narrated videos with local voice cloning, contextual terminology pronunciation, Whisper-aligned subtitles, and SRT output.
+An Agent Skill for turning PowerPoint speaker notes into synchronized Chinese and English subtitled videos with local voice cloning, contextual terminology pronunciation, SRT output, and platform publishing copy.
 
 ## What it does
 
@@ -8,7 +8,8 @@ An Agent Skill for turning PowerPoint speaker notes into synchronized narrated v
 - Generates one narration WAV per slide with local Qwen3-TTS.
 - Uses measured audio durations to synchronize slide changes.
 - Lets the Agent decide whether technical terms should be spoken as words or letter by letter. User pronunciation overrides take priority.
-- Aligns subtitles to local Whisper word timestamps and produces both hard-subtitled MP4 and editable SRT.
+- Aligns Chinese and English subtitles to local Whisper word timestamps and produces hard-subtitled MP4s plus editable SRTs.
+- Writes platform-specific Markdown copy for Xiaohongshu, Douyin, Bilibili, LinkedIn, and YouTube on every normal video run, even if the user only asked for the video.
 - Verifies codecs, duration, slide boundaries, subtitle coverage, and full decoding.
 
 ## Install
@@ -24,7 +25,9 @@ The repository does not include voice references, presentations, generated media
 ## Run
 
 ```bash
-python3 creating-narrated-ppt-videos/scripts/build_narrated_video.py deck.pptx
+python3 creating-narrated-ppt-videos/scripts/build_narrated_video.py deck.pptx \
+  --english-notes deck.english-notes.json \
+  --social-copy deck.social-copy.json
 ```
 
 The default cloned voice is resolved from:
@@ -46,7 +49,7 @@ Use `--dry-run` to validate notes and dependencies without generating media. Use
 
 ## Outputs
 
-The Skill writes a clean narrated MP4, a hard-subtitled MP4, an editable UTF-8 SRT, and a scratch workspace containing timing, pronunciation, alignment, and QA manifests.
+The Skill creates a `<deck>_发布包/` delivery folder containing Chinese and English hard-subtitled MP4s, matching UTF-8 SRTs, and five platform-copy Markdown files. Those Markdown drafts are part of the default deliverable package, not an optional add-on. Subtitle-free video is retained only as a hidden intermediate and is not delivered.
 
 ## License
 

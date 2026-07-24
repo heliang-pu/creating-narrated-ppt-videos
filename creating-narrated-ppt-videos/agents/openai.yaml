@@ -1,4 +1,4 @@
 interface:
   display_name: "Narrated PPT Videos"
-  short_description: "Create synchronized narrated PowerPoint videos"
-  default_prompt: "Turn this PowerPoint with speaker notes into synchronized narrated videos with local voice cloning and subtitles."
+  short_description: "Create bilingual subtitled PowerPoint video packages with publishing copy"
+  default_prompt: "Turn this PowerPoint with speaker notes into synchronized Chinese and English subtitled videos, then always save platform-specific Chinese and English publishing copy in the same output folder."

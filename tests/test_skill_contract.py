@@ -21,6 +21,7 @@ class SkillContractTests(unittest.TestCase):
             "scripts/generate_narration.py",
             "scripts/render_subtitle_overlay.py",
             "scripts/verify_outputs.py",
+            "scripts/write_social_copy.py",
         ]
         missing = [relative for relative in required if not (SKILL / relative).exists()]
         self.assertEqual(missing, [], f"missing Skill files: {missing}")
@@ -43,6 +44,21 @@ class SkillContractTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("speaker notes", result.stdout.lower())
         self.assertIn("--dry-run", result.stdout)
+        self.assertIn("--english-notes", result.stdout)
+        self.assertIn("--social-copy", result.stdout)
+        self.assertIn("--english-only", result.stdout)
+
+    def test_skill_defaults_to_bilingual_subtitled_delivery(self):
+        content = (SKILL / "SKILL.md").read_text(encoding="utf-8")
+        self.assertIn("Chinese and English", content)
+        self.assertIn("Do not publish a subtitle-free video", content)
+        self.assertIn("小红书.md", content)
+        self.assertIn("LinkedIn-English.md", content)
+        self.assertIn("YouTube-English.md", content)
+
+    def test_social_copy_writer_is_bundled(self):
+        writer = SKILL / "scripts/write_social_copy.py"
+        self.assertTrue(writer.exists(), "social copy writer is missing")
 
 
 if __name__ == "__main__":
